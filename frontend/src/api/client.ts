@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios'
 import type {
   AuthResponse,
   Cart,
+  Dish,
   MenuResponse,
   Order,
   OrderPreview,
@@ -128,6 +129,19 @@ export const apiClient = {
 
   async getMenu(restaurantId: string, params?: { diet?: string; exclude_allergens?: string }): Promise<MenuResponse> {
     const { data } = await api.get<MenuResponse>(`/api/restaurants/${restaurantId}/menu`, { params })
+    return data
+  },
+
+  async searchDishes(params: {
+    city?: string
+    cuisine?: string
+    q?: string
+    diet?: string
+    exclude_allergens?: string
+    is_open?: boolean
+    limit?: number
+  }): Promise<{ total: number; items: Dish[] }> {
+    const { data } = await api.get<{ total: number; items: Dish[] }>('/api/dishes', { params })
     return data
   },
 

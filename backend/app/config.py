@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     mcp_server_url: str = "http://localhost:8001/mcp"
 
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     def validate_production_config(self) -> None:
         """Fail fast if unsafe defaults are used when ENVIRONMENT=production."""
