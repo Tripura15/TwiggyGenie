@@ -1,0 +1,58 @@
+# Render Blueprint for Twiggy Genie (FastAPI Commerce API + Official MCP Server)
+# Uses Render Starter (always-on, no 15-min free-tier sleep) to stay responsive through Jan 31, 2027.
+# Database: Neon PostgreSQL (set DATABASE_URL in Render Dashboard — never commit secrets).
+
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: python
+    plan: starter
+    region: singapore
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_EXPIRE_MINUTES
+        value: "1440"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: MCP_SERVER_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ORDER_PREVIEW_TTL_SECONDS
+        value: "300"
+      - key: HIGH_VALUE_ORDER_THRESHOLD
+        value: "2000"
+      - key: DATASET_DIR
+        value: ./1797832421911-twiggy_genie_v1/twiggy_genie_v1
+
+  - type: web
+    name: twiggy-genie-mcp
+    runtime: python
+    plan: starter
+    region: singapore
+    buildCommand: pip install -r mcp_server/requirements.txt
+    startCommand: python -m mcp_server.server
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: BACKEND_API_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MCP_ALLOWED_HOSTS
+        sync: false
