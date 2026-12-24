@@ -22,7 +22,7 @@ from backend.app.db.models import Dish
 from backend.app.db.seed import seed_database
 from backend.app.main import create_app
 from mcp_server.client import BackendAPIClient
-from mcp_server.server import create_mcp_asgi_app
+from mcp_server.server import _build_transport_security, create_mcp_asgi_app
 
 EXPECTED_TOOLS = {
     "search_restaurants",
@@ -305,3 +305,83 @@ async def test_mcp_all_8_tools_flow_guards_and_isolation(mcp_env):
                     await session_a.call_tool("cancel_order", {"order_id": order_id, "reason": "Test cancel"})
                 )
                 assert cancelled["status"] == "CANCELLED"
+
+
+def test_transport_security_host_normalization_and_enforcement(mcp_env, monkeypatch):
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "https://render-auto.onrender.com/mcp")
+    settings = _build_transport_security(
+        allowed_hosts_env="https://example.onrender.com/mcp, *, http://sub.example.com:8443/path"
+    )
+    assert settings.enable_dns_rebinding_protection is True
+    assert "*" not in settings.allowed_hosts
+    assert "example.onrender.com" in settings.allowed_hosts
+    assert "example.onrender.com:*" in settings.allowed_hosts
+    assert "render-auto.onrender.com" in settings.allowed_hosts
+    assert "render-auto.onrender.com:*" in settings.allowed_hosts
+    assert "sub.example.com" in settings.allowed_hosts
+    assert "sub.example.com:*" in settings.allowed_hosts
+
+    backend_url = mcp_env["backend_url"]
+    tok = _get_eval_token(backend_url)
+    mcp_app = create_mcp_asgi_app(
+        api_client=BackendAPIClient(base_url=backend_url),
+        allowed_hosts="https://example.onrender.com/mcp",
+    )
+    port = _find_free_port()
+    srv = LiveServer(mcp_app, port)
+    srv.start()
+    try:
+        mcp_url = f"http://127.0.0.1:{port}/mcp"
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "host-test", "version": "1.0"},
+            },
+        }
+        base_headers = {
+            "Authorization": f"Bearer {tok}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
+
+        # Bare hostname accepted
+        r_bare = httpx.post(
+            mcp_url,
+            json=payload,
+            headers={**base_headers, "Host": "example.onrender.com"},
+            timeout=5.0,
+        )
+        assert r_bare.status_code == 200
+
+        # Hostname with port accepted
+        r_port = httpx.post(
+            mcp_url,
+            json=payload,
+            headers={**base_headers, "Host": "example.onrender.com:443"},
+            timeout=5.0,
+        )
+        assert r_port.status_code == 200
+
+        # RENDER_EXTERNAL_HOSTNAME accepted
+        r_render = httpx.post(
+            mcp_url,
+            json=payload,
+            headers={**base_headers, "Host": "render-auto.onrender.com"},
+            timeout=5.0,
+        )
+        assert r_render.status_code == 200
+
+        # Untrusted hostname rejected with 421
+        r_bad = httpx.post(
+            mcp_url,
+            json=payload,
+            headers={**base_headers, "Host": "evil.attacker.example"},
+            timeout=5.0,
+        )
+        assert r_bad.status_code == 421
+    finally:
+        srv.stop()

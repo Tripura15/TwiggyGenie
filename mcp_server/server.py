@@ -317,17 +317,50 @@ def create_mcp_server(api_client: BackendAPIClient | None = None) -> MCPServer:
     return mcp
 
 
+def _normalize_host_entry(raw: str) -> str | None:
+    """Normalize a hostname by stripping http(s)://, paths, wildcards, and whitespace."""
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return None
+    if cleaned.startswith("https://"):
+        cleaned = cleaned[len("https://") :]
+    elif cleaned.startswith("http://"):
+        cleaned = cleaned[len("http://") :]
+    cleaned = cleaned.split("/", 1)[0].strip()
+    if cleaned.endswith(":*"):
+        cleaned = cleaned[:-2]
+    if not cleaned or cleaned == "*":
+        return None
+    # Strip explicit numeric port (keep bracketed IPv6 intact).
+    if cleaned.startswith("["):
+        end = cleaned.find("]")
+        if end != -1:
+            cleaned = cleaned[: end + 1]
+    elif cleaned.count(":") == 1:
+        host_part, port_part = cleaned.rsplit(":", 1)
+        if port_part.isdigit():
+            cleaned = host_part
+    return cleaned or None
+
+
 def _build_transport_security(
     allowed_hosts_env: str | None = None,
     allowed_origins: list[str] | None = None,
 ) -> TransportSecuritySettings:
     """Allow localhost/test hosts plus configured public Render/MCP domains securely."""
     hosts = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*", "[::1]", "[::1]:*"]
-    raw_hosts = allowed_hosts_env if allowed_hosts_env is not None else os.getenv("MCP_ALLOWED_HOSTS", "")
-    for item in raw_hosts.split(","):
-        cleaned = item.strip()
-        if cleaned and cleaned not in hosts:
-            hosts.append(cleaned)
+    raw_sources = [
+        allowed_hosts_env if allowed_hosts_env is not None else os.getenv("MCP_ALLOWED_HOSTS", ""),
+        os.getenv("RENDER_EXTERNAL_HOSTNAME", ""),
+    ]
+    for raw_hosts in raw_sources:
+        for item in raw_hosts.split(","):
+            host = _normalize_host_entry(item)
+            if not host:
+                continue
+            for candidate in (host, f"{host}:*"):
+                if candidate not in hosts:
+                    hosts.append(candidate)
 
     origins = [
         "http://127.0.0.1:*",
