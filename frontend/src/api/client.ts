@@ -39,7 +39,7 @@ export function setStoredToken(token: string | null): void {
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 65000,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -55,6 +55,13 @@ export function extractApiError(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const axErr = error as AxiosError<{ detail?: string | { message?: string; code?: string } }>
     if (!axErr.response) {
+      const isTimeout =
+        axErr.code === 'ECONNABORTED' ||
+        axErr.code === 'ETIMEDOUT' ||
+        axErr.message?.toLowerCase().includes('timeout')
+      if (isTimeout) {
+        return 'The server took too long to respond (it may still be waking up on Render\'s free tier). Please wait a moment and try again.'
+      }
       return 'Unable to reach the Twiggy Genie server. Check that FastAPI is running on ' + API_BASE_URL
     }
     const detail = axErr.response.data?.detail
