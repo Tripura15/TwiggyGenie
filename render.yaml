@@ -1,12 +1,12 @@
 # Render Blueprint for Twiggy Genie (FastAPI Commerce API + Official MCP Server)
-# Uses Render Starter (always-on, no 15-min free-tier sleep) to stay responsive through Jan 31, 2027.
+# Uses Render free tier (note: free web services spin down after 15 min idle and wake on next request).
 # Database: Neon PostgreSQL (set DATABASE_URL in Render Dashboard — never commit secrets).
 
 services:
   - type: web
     name: twiggy-genie-api
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: pip install -r backend/requirements.txt
     startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
@@ -42,7 +42,7 @@ services:
   - type: web
     name: twiggy-genie-mcp
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: pip install -r mcp_server/requirements.txt
     startCommand: python -m mcp_server.server
