@@ -49,12 +49,17 @@ def _resolve_user_coords(
     user: User,
     user_lat: float | None = None,
     user_lng: float | None = None,
+    restaurant_city: str | None = None,
 ) -> tuple[float, float]:
     if user_lat is not None and user_lng is not None:
         return user_lat, user_lng
+    # For cross-city demo orders (e.g. browsing "All Cities"), estimate delivery
+    # inside the restaurant's city instead of calculating inter-city scooter travel.
+    if restaurant_city and user.city and restaurant_city.strip().lower() != user.city.strip().lower():
+        return default_coords_for_city(restaurant_city)
     if user.lat is not None and user.lng is not None:
         return user.lat, user.lng
-    return default_coords_for_city(user.city)
+    return default_coords_for_city(restaurant_city or user.city)
 
 
 def get_or_create_cart(db: Session, user: User) -> Cart:
@@ -101,7 +106,7 @@ def serialize_cart(db: Session, user: User, cart: Cart | None = None) -> dict[st
     total = subtotal + delivery_fee
     estimated_eta: int | None = None
     if restaurant is not None and items_out:
-        u_lat, u_lng = _resolve_user_coords(user)
+        u_lat, u_lng = _resolve_user_coords(user, restaurant_city=restaurant.city)
         eta_info = estimate_delivery_eta(
             restaurant.lat,
             restaurant.lng,
@@ -372,7 +377,12 @@ def create_order_preview(
         or (user.default_address or "").strip()
         or f"{user.city} Central Delivery Point"
     )
-    u_lat, u_lng = _resolve_user_coords(user, user_lat=user_lat, user_lng=user_lng)
+    u_lat, u_lng = _resolve_user_coords(
+        user,
+        user_lat=user_lat,
+        user_lng=user_lng,
+        restaurant_city=restaurant.city,
+    )
     eta_info = estimate_delivery_eta(restaurant.lat, restaurant.lng, u_lat, u_lng, max_prep)
 
     settings = get_settings()

@@ -515,3 +515,44 @@ def test_production_config_and_neon_url_normalization():
     ).validate_production_config()
 
 
+def test_eta_realistic_for_cross_city_and_capped_for_extreme_coords(client_and_session):
+    from backend.app.services.eta import HANDOFF_BUFFER_MINUTES, MAX_TRAVEL_MINUTES, estimate_delivery_eta
+
+    # Intra-city formula: prep + travel + handoff
+    intra = estimate_delivery_eta(12.9716, 77.5946, 12.9900, 77.6100, prep_minutes=15)
+    assert intra["handoff_minutes"] == HANDOFF_BUFFER_MINUTES
+    assert intra["eta_minutes"] == intra["prep_minutes"] + intra["travel_minutes"] + HANDOFF_BUFFER_MINUTES
+    assert 20 <= intra["eta_minutes"] <= 45
+
+    # Extreme cross-city coordinates MUST be capped at MAX_TRAVEL_MINUTES (never 4043 min!)
+    extreme = estimate_delivery_eta(12.9716, 77.5946, 28.6139, 77.2090, prep_minutes=20)
+    assert extreme["travel_minutes"] == MAX_TRAVEL_MINUTES
+    assert extreme["eta_minutes"] == 20 + MAX_TRAVEL_MINUTES + HANDOFF_BUFFER_MINUTES
+    assert extreme["eta_minutes"] < 100
+
+    # End-to-end API test: Bengaluru user ordering from Delhi restaurant R003 (via All Cities)
+    client, SessionLocal = client_and_session
+    token = _get_eval_token(client, diet="nonveg", city="Bengaluru", budget=1000)
+
+    with SessionLocal() as db:
+        delhi_dish = db.query(Dish).filter(Dish.restaurant_id == "R003").first()
+        assert delhi_dish is not None
+        delhi_dish_id = delhi_dish.id
+
+    cart_resp = client.post(
+        "/api/cart/items",
+        json={"dish_id": delhi_dish_id, "quantity": 1},
+        headers=_auth_header(token),
+    )
+    assert cart_resp.status_code == 200
+    assert cart_resp.json()["estimated_eta_minutes"] < 90
+
+    preview_resp = client.post("/api/orders/preview", json={}, headers=_auth_header(token))
+    assert preview_resp.status_code == 200
+    p = preview_resp.json()
+    assert p["eta_minutes"] == p["prep_minutes"] + p["travel_minutes"] + HANDOFF_BUFFER_MINUTES
+    assert 15 <= p["eta_minutes"] <= 90
+    assert p["distance_km"] < 30.0
+
+
+

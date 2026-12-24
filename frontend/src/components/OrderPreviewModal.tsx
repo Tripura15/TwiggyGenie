@@ -53,7 +53,9 @@ export function OrderPreviewModal({
             <Clock className="h-3.5 w-3.5 shrink-0 text-orange-500" />
             <span>
               ETA ~<strong>{preview.eta_minutes} min</strong> ({preview.prep_minutes}m prep +{' '}
-              {preview.travel_minutes}m travel, {preview.distance_km.toFixed(1)} km)
+              {preview.travel_minutes}m travel +{' '}
+              {Math.max(0, preview.eta_minutes - preview.prep_minutes - preview.travel_minutes)}m
+              {' '}handoff, {preview.distance_km.toFixed(1)} km)
             </span>
           </div>
         </div>

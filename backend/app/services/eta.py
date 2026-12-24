@@ -15,6 +15,7 @@ CITY_DEFAULT_COORDS: dict[str, tuple[float, float]] = {
 DEFAULT_CITY_SPEED_KMPH = 22.0
 ROAD_FACTOR = 1.25  # Accounts for non-straight urban road distance.
 MIN_TRAVEL_MINUTES = 5
+MAX_TRAVEL_MINUTES = 65
 HANDOFF_BUFFER_MINUTES = 3
 
 
@@ -55,7 +56,7 @@ def estimate_delivery_eta(
     straight_km = haversine_km(restaurant_lat, restaurant_lng, user_lat, user_lng)
     road_km = round(straight_km * ROAD_FACTOR, 2)
     raw_travel = (road_km / max(speed_kmph, 1.0)) * 60.0
-    travel_minutes = max(MIN_TRAVEL_MINUTES, int(math.ceil(raw_travel)))
+    travel_minutes = min(MAX_TRAVEL_MINUTES, max(MIN_TRAVEL_MINUTES, int(math.ceil(raw_travel))))
     safe_prep = max(0, int(prep_minutes))
     eta_minutes = safe_prep + travel_minutes + HANDOFF_BUFFER_MINUTES
 
