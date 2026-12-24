@@ -39,6 +39,8 @@ import type {
 } from './types'
 import { getRestaurantImage } from './utils/foodImages'
 
+const CITIES = ['Bengaluru', 'Hyderabad', 'Chennai', 'Mumbai', 'Delhi', 'Pune']
+
 const CUISINES = [
   'All',
   'South Indian',
@@ -77,12 +79,12 @@ export default function App() {
   const [restaurantsLoading, setRestaurantsLoading] = useState(false)
   const [selectedCuisine, setSelectedCuisine] = useState<string>('All')
   const [browseAllCities, setBrowseAllCities] = useState<boolean>(false)
-  const [showingAllCitiesFallback, setShowingAllCitiesFallback] = useState<boolean>(false)
   const [browseQuery, setBrowseQuery] = useState('')
   const [searchNote, setSearchNote] = useState<string | null>(null)
   const [matchedDishes, setMatchedDishes] = useState<Dish[]>([])
   const [selectedMenu, setSelectedMenu] = useState<MenuResponse | null>(null)
   const [menuLoading, setMenuLoading] = useState(false)
+  const [switchingCity, setSwitchingCity] = useState(false)
 
   // Chat state
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -158,39 +160,21 @@ export default function App() {
       const targetQ = (opts?.q ?? browseQuery).trim()
       setRestaurantsLoading(true)
       setSearchNote(null)
-      setShowingAllCitiesFallback(false)
       setMatchedDishes([])
       try {
         const cuisineParam = targetCuisine && targetCuisine !== 'All' ? targetCuisine : undefined
-        let res = await apiClient.searchRestaurants({
-          city: targetQ ? undefined : targetCity,
+        const res = await apiClient.searchRestaurants({
+          city: targetCity,
           cuisine: cuisineParam,
           is_open: true,
           q: targetQ || undefined,
-          limit: 30,
+          limit: 120,
         })
 
-        // If a cuisine has 0 open restaurants in the user's current city (e.g. Biryani/Seafood/Healthy in Bengaluru),
-        // automatically show real open restaurants from all other cities so every category is discoverable.
-        if (res.total === 0 && !targetQ && targetCity && cuisineParam) {
-          const allRes = await apiClient.searchRestaurants({
-            cuisine: cuisineParam,
-            is_open: true,
-            limit: 30,
-          })
-          if (allRes.total > 0) {
-            const otherCities = Array.from(new Set(allRes.items.map((r) => r.city))).join(', ')
-            setShowingAllCitiesFallback(true)
-            res = {
-              ...allRes,
-              note: `No open ${cuisineParam} restaurants in ${targetCity} — showing ${allRes.total} real ${cuisineParam} restaurants in ${otherCities}.`,
-            }
-          }
-        }
-
-        // When user types a search query, also search real dishes (respecting active diet & allergen profile)
+        // When user types a search query, also search real dishes strictly inside targetCity (unless All Cities is active)
         if (targetQ) {
           const dishRes = await apiClient.searchDishes({
+            city: targetCity,
             q: targetQ,
             cuisine: cuisineParam,
             diet: user?.diet,
@@ -264,6 +248,26 @@ export default function App() {
     setBannerError(null)
   }
 
+  const handleCityChange = async (newCity: string) => {
+    if (!user || newCity === user.city) return
+    setBannerError(null)
+    setSwitchingCity(true)
+    setSelectedMenu(null)
+    setSelectedCuisine('All')
+    setBrowseAllCities(false)
+    setBrowseQuery('')
+    setMatchedDishes([])
+    try {
+      const updatedUser = await apiClient.updateMe({ city: newCity })
+      setUser(updatedUser)
+      setActiveTab('discover')
+    } catch (err) {
+      setBannerError(extractApiError(err))
+    } finally {
+      setSwitchingCity(false)
+    }
+  }
+
   const handleSignOut = () => {
     abortRef.current?.abort()
     setStoredToken(null)
@@ -275,7 +279,6 @@ export default function App() {
     setMatchedDishes([])
     setSelectedCuisine('All')
     setBrowseAllCities(false)
-    setShowingAllCitiesFallback(false)
     setBrowseQuery('')
     setSearchNote(null)
     setSelectedMenu(null)
@@ -573,14 +576,13 @@ export default function App() {
     return <AuthModal onAuthenticated={handleAuthenticated} canClose={false} />
   }
 
-  const restaurantsHeading =
-    browseAllCities || showingAllCitiesFallback || Boolean(browseQuery.trim())
-      ? selectedCuisine === 'All'
-        ? 'Open Restaurants Across All Cities'
-        : `${selectedCuisine} Restaurants Across All Cities`
-      : selectedCuisine === 'All'
-        ? `Open Restaurants in ${user.city}`
-        : `${selectedCuisine} Restaurants in ${user.city}`
+  const restaurantsHeading = browseAllCities
+    ? selectedCuisine === 'All'
+      ? 'Open Restaurants Across All Cities'
+      : `${selectedCuisine} Restaurants Across All Cities`
+    : selectedCuisine === 'All'
+      ? `Open Restaurants in ${user.city}`
+      : `${selectedCuisine} Restaurants in ${user.city}`
 
   return (
     <div className="flex h-screen flex-col bg-stone-50 text-stone-900">
@@ -648,15 +650,27 @@ export default function App() {
 
           {user ? (
             <>
-              <div className="hidden items-center gap-2 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs xl:flex">
-                <MapPin className="h-3.5 w-3.5 text-orange-500" />
-                <span className="font-semibold text-stone-800">{user.city}</span>
-                <span className="text-stone-300">|</span>
-                <span className="font-bold uppercase text-emerald-700">{user.diet}</span>
+              <div className="flex items-center gap-2 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-orange-500" />
+                <select
+                  aria-label="Select city"
+                  disabled={switchingCity}
+                  value={user.city}
+                  onChange={(e) => handleCityChange(e.target.value)}
+                  className="cursor-pointer bg-transparent font-semibold text-stone-800 focus:outline-none disabled:opacity-50"
+                >
+                  {CITIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <span className="hidden text-stone-300 xl:inline">|</span>
+                <span className="hidden font-bold uppercase text-emerald-700 xl:inline">{user.diet}</span>
                 {user.allergens.length > 0 && (
                   <>
-                    <span className="text-stone-300">|</span>
-                    <span className="font-medium text-rose-600">
+                    <span className="hidden text-stone-300 xl:inline">|</span>
+                    <span className="hidden font-medium text-rose-600 xl:inline">
                       No {user.allergens.join(', ')}
                     </span>
                   </>
@@ -794,7 +808,7 @@ export default function App() {
 
               {/* Cuisine filter pills + All Cities toggle */}
               {!selectedMenu && (
-                <div className="flex items-center gap-2 overflow-x-auto border-b border-stone-100 bg-white px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2 border-b border-stone-100 bg-white px-5 py-3">
                   {CUISINES.map((cuisine) => (
                     <button
                       key={cuisine}
@@ -954,19 +968,36 @@ export default function App() {
                     <div className="rounded-2xl border border-stone-200 bg-stone-50 p-10 text-center">
                       <Store className="mx-auto mb-2 h-8 w-8 text-stone-300" />
                       <p className="text-sm font-semibold text-stone-700">
-                        No open restaurants found.
+                        {selectedCuisine !== 'All' && !browseAllCities
+                          ? `No open ${selectedCuisine} restaurants in ${user.city}.`
+                          : 'No open restaurants found.'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCuisine('All')
-                          setBrowseQuery('')
-                          loadRestaurants({ cuisine: 'All', q: '' })
-                        }}
-                        className="mt-3 rounded-xl bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700"
-                      >
-                        Reset Filters
-                      </button>
+                      <div className="mt-3 flex flex-wrap justify-center gap-2">
+                        {!browseAllCities && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBrowseAllCities(true)
+                              loadRestaurants({ allCities: true, cuisine: selectedCuisine, q: browseQuery })
+                            }}
+                            className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700"
+                          >
+                            Show {selectedCuisine !== 'All' ? selectedCuisine : 'Restaurants'} Across All Cities
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCuisine('All')
+                            setBrowseQuery('')
+                            setBrowseAllCities(false)
+                            loadRestaurants({ cuisine: 'All', q: '', allCities: false })
+                          }}
+                          className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                        >
+                          Reset Filters
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
